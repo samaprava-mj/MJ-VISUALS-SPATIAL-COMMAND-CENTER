@@ -1,13 +1,33 @@
 from flask import Flask, render_template, request, jsonify
 from pathlib import Path
 from datetime import datetime
-import importlib.util, json, os, shutil, urllib.request, urllib.error
+import importlib.util, json, os, shutil, urllib.request, urllib.error, hmac
 
 ROOT = Path(__file__).resolve().parent
 DATA_FILE = ROOT / "data.json"
 ENV_FILE = ROOT / ".env"
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 2 * 1024 * 1024
+
+# Public deployment protection: set MJ_APP_PASSWORD in the hosting environment.
+# The password is never stored in source control.
+@app.before_request
+def require_app_password():
+    if request.path == "/api/health":
+        return None
+    expected = os.getenv("MJ_APP_PASSWORD", "")
+    if not expected:
+        return jsonify({"error": "Dashboard password is not configured. Set MJ_APP_PASSWORD in the hosting environment."}), 503
+    credentials = request.authorization
+    supplied = credentials.password if credentials else ""
+    username = credentials.username if credentials else ""
+    if username != "mjvisuals" or not hmac.compare_digest(supplied, expected):
+        response = jsonify({"error": "Authentication required."})
+        response.status_code = 401
+        response.headers["WWW-Authenticate"] = 'Basic realm="MJ VISUALS", charset="UTF-8"'
+        return response
+    return None
+
 
 DEFAULT_DATA = {
     "channel": {"name": "MJ Visuals", "handle": "@mjvisuals-1001"},
