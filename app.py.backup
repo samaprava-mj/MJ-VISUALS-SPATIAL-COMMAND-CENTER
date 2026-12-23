@@ -1,0 +1,90 @@
+from flask import Flask, render_template, request, jsonify
+from pathlib import Path
+import json
+from datetime import datetime
+
+app = Flask(__name__)
+DATA_FILE = Path("data.json")
+
+DEFAULT_DATA = {
+    "channel": {"name": "MJ Visuals", "handle": "@mjvisuals-1001"},
+    "tasks": [],
+    "agents": [
+        {"id":"trend","name":"Trend Finder","purpose":"Discover promising topics across AI and wider trends","status":"Planned"},
+        {"id":"research","name":"Research Agent","purpose":"Research facts, sources, and competitors","status":"Planned"},
+        {"id":"script","name":"Scriptwriter","purpose":"Write engaging scripts in the MJ Visuals style","status":"Planned"},
+        {"id":"voice","name":"Voice Agent","purpose":"Create voiceovers","status":"Planned"},
+        {"id":"avatar","name":"Avatar Agent","purpose":"Create presenter/avatar footage","status":"Planned"},
+        {"id":"editor","name":"Video Editor","purpose":"Assemble and edit videos","status":"Planned"},
+        {"id":"thumbnail","name":"Thumbnail Agent","purpose":"Create thumbnail concepts","status":"Planned"},
+        {"id":"publisher","name":"Publishing Agent","purpose":"Prepare and publish approved content","status":"Planned"},
+        {"id":"analytics","name":"Analytics Agent","purpose":"Track performance and recommend improvements","status":"Planned"}
+    ]
+}
+
+def load_data():
+    if DATA_FILE.exists():
+        try:
+            data = json.loads(DATA_FILE.read_text(encoding="utf-8"))
+            data.setdefault("tasks", [])
+            data.setdefault("agents", DEFAULT_DATA["agents"])
+            data.setdefault("channel", DEFAULT_DATA["channel"])
+            return data
+        except (json.JSONDecodeError, OSError):
+            pass
+    return DEFAULT_DATA.copy()
+
+def save_data(data):
+    DATA_FILE.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+@app.get("/")
+def dashboard():
+    return render_template("index.html", data=load_data())
+
+@app.get("/api/state")
+def state():
+    return jsonify(load_data())
+
+@app.post("/api/tasks")
+def add_task():
+    payload = request.get_json(silent=True) or {}
+    title = (payload.get("title") or "").strip()
+    details = (payload.get("details") or "").strip()
+    if not title:
+        return jsonify({"error": "Please enter a task title."}), 400
+    data = load_data()
+    task = {
+        "id": datetime.now().strftime("%Y%m%d%H%M%S%f"),
+        "title": title,
+        "details": details,
+        "status": "Idea",
+        "created_at": datetime.now().isoformat(timespec="minutes")
+    }
+    data["tasks"].insert(0, task)
+    save_data(data)
+    return jsonify(task), 201
+
+@app.patch("/api/tasks/<task_id>")
+def update_task(task_id):
+    payload = request.get_json(silent=True) or {}
+    data = load_data()
+    for task in data["tasks"]:
+        if task["id"] == task_id:
+            if payload.get("status") in ["Idea", "Research", "Scripting", "Production", "Needs approval", "Published"]:
+                task["status"] = payload["status"]
+                save_data(data)
+                return jsonify(task)
+    return jsonify({"error": "Task not found."}), 404
+
+@app.delete("/api/tasks/<task_id>")
+def delete_task(task_id):
+    data = load_data()
+    before = len(data["tasks"])
+    data["tasks"] = [t for t in data["tasks"] if t["id"] != task_id]
+    if len(data["tasks"]) == before:
+        return jsonify({"error": "Task not found."}), 404
+    save_data(data)
+    return jsonify({"ok": True})
+
+if __name__ == "__main__":
+    app.run(debug=True)
